@@ -1,0 +1,219 @@
+scheme BANK =
+class
+
+type
+  User,
+  AccountId,
+
+  Money = Nat,
+  Amount = {| n : Nat :- n > 0 |},
+  Percent = {| p : Real :- p >= 0.0 |},
+  Term = {| t : Nat :- t > 0 |},
+
+  Account ==
+      current(AccountId, Money)
+    | deposit(AccountId, Money, Percent, Term, Bool, Bool)
+    | credit(AccountId, Money, Percent, Term, Bool, Money),
+
+  UserList = User-list,
+  AccountList = Account-list,
+  Bank == bank(UserList, User -m-> AccountList)
+
+value
+  users                  : Bank -> UserList,
+  accounts               : Bank -> User -m-> AccountList,
+
+  account_id             : Account -> AccountId,
+  balance                : Account -> Money,
+  can_refill             : Account -> Bool,
+  can_withdraw           : Account -> Bool,
+
+  account_ids            : AccountList -> AccountId-set,
+  has_unique_account_ids : AccountList -> Bool,
+  is_wf_bank             : Bank -> Bool,
+
+  set_balance            : Account >< Money -> Account,
+
+  has_account            : User >< AccountId >< Bank -> Bool,
+  get_account            : User >< AccountId >< Bank -~-> Account,
+  replace_account        : Account >< AccountList -~-> AccountList,
+
+  top_up                 : User >< AccountId >< Amount >< Bank -~-> Bank,
+  transfer               :
+    User >< AccountId >< User >< AccountId >< Amount >< Bank -~-> Bank
+
+axiom
+  all us : UserList, am : User -m-> AccountList :-
+    users(bank(us, am)) = us,
+
+  all us : UserList, am : User -m-> AccountList :-
+    accounts(bank(us, am)) = am,
+
+  all id : AccountId, money : Money :-
+    account_id(current(id, money)) = id,
+
+  all id : AccountId, money : Money, percent : Percent, term : Term,
+      refill_allowed : Bool, withdraw_allowed : Bool :-
+    account_id(deposit(id, money, percent, term, refill_allowed, withdraw_allowed)) = id,
+
+  all id : AccountId, money : Money, percent : Percent, term : Term,
+      refill_allowed : Bool, limit : Money :-
+    account_id(credit(id, money, percent, term, refill_allowed, limit)) = id,
+
+  all id : AccountId, money : Money :-
+    balance(current(id, money)) = money,
+
+  all id : AccountId, money : Money, percent : Percent, term : Term,
+      refill_allowed : Bool, withdraw_allowed : Bool :-
+    balance(deposit(id, money, percent, term, refill_allowed, withdraw_allowed)) = money,
+
+  all id : AccountId, money : Money, percent : Percent, term : Term,
+      refill_allowed : Bool, limit : Money :-
+    balance(credit(id, money, percent, term, refill_allowed, limit)) = money,
+
+  all id : AccountId, money : Money :-
+    can_refill(current(id, money)) = true,
+
+  all id : AccountId, money : Money, percent : Percent, term : Term,
+      refill_allowed : Bool, withdraw_allowed : Bool :-
+    can_refill(deposit(id, money, percent, term, refill_allowed, withdraw_allowed)) =
+      refill_allowed,
+
+  all id : AccountId, money : Money, percent : Percent, term : Term,
+      refill_allowed : Bool, limit : Money :-
+    can_refill(credit(id, money, percent, term, refill_allowed, limit)) =
+      refill_allowed,
+
+  all id : AccountId, money : Money :-
+    can_withdraw(current(id, money)) = true,
+
+  all id : AccountId, money : Money, percent : Percent, term : Term,
+      refill_allowed : Bool, withdraw_allowed : Bool :-
+    can_withdraw(deposit(id, money, percent, term, refill_allowed, withdraw_allowed)) =
+      withdraw_allowed,
+
+  all id : AccountId, money : Money, percent : Percent, term : Term,
+      refill_allowed : Bool, limit : Money :-
+    can_withdraw(credit(id, money, percent, term, refill_allowed, limit)) = false,
+
+  all account_list : AccountList :-
+    account_ids(account_list) =
+      { account_id(account) | account : Account :-
+          account isin elems account_list },
+
+  all account_list : AccountList :-
+    has_unique_account_ids(account_list) =
+      (len account_list = card account_ids(account_list)),
+
+  all b : Bank :-
+    is_wf_bank(b) =
+      (len users(b) = card elems users(b) /\
+       dom accounts(b) = elems users(b) /\
+       (all user : User :-
+         user isin elems users(b) =>
+           has_unique_account_ids(accounts(b)(user)))),
+
+  all id : AccountId, old_balance : Money, new_balance : Money :-
+    set_balance(current(id, old_balance), new_balance) =
+      current(id, new_balance),
+
+  all id : AccountId, old_balance : Money, new_balance : Money,
+      percent : Percent, term : Term,
+      refill_allowed : Bool, withdraw_allowed : Bool :-
+    set_balance(
+      deposit(id, old_balance, percent, term, refill_allowed, withdraw_allowed),
+      new_balance) =
+        deposit(id, new_balance, percent, term, refill_allowed, withdraw_allowed),
+
+  all id : AccountId, old_balance : Money, new_balance : Money,
+      percent : Percent, term : Term,
+      refill_allowed : Bool, limit : Money :-
+    set_balance(
+      credit(id, old_balance, percent, term, refill_allowed, limit),
+      new_balance) =
+        credit(id, new_balance, percent, term, refill_allowed, limit),
+
+  all user : User, id : AccountId, b : Bank :-
+    has_account(user, id, b) =
+      (is_wf_bank(b) /\
+       user isin dom accounts(b) /\
+       id isin account_ids(accounts(b)(user))),
+
+  all user : User, id : AccountId, b : Bank :-
+    get_account(user, id, b) as account
+    post
+      account isin elems accounts(b)(user) /\
+      account_id(account) = id
+    pre
+      has_account(user, id, b),
+
+  all account : Account, account_list : AccountList :-
+    replace_account(account, account_list) as new_account_list
+    post
+      len new_account_list = len account_list /\
+      account_ids(new_account_list) = account_ids(account_list) /\
+      has_unique_account_ids(new_account_list) /\
+      account isin elems new_account_list /\
+      (all old_account : Account :-
+        old_account isin elems account_list /\
+        account_id(old_account) ~= account_id(account) =>
+          old_account isin elems new_account_list)
+    pre
+      has_unique_account_ids(account_list) /\
+      account_id(account) isin account_ids(account_list),
+
+  all user : User, id : AccountId, amount : Amount, b : Bank :-
+    top_up(user, id, amount, b) as b2
+    post
+      b2 =
+        bank(
+          users(b),
+          accounts(b) !!
+            [user +>
+              replace_account(
+                set_balance(
+                  get_account(user, id, b),
+                  balance(get_account(user, id, b)) + amount),
+                accounts(b)(user))]) /\
+      is_wf_bank(b2)
+    pre
+      has_account(user, id, b) /\
+      can_refill(get_account(user, id, b)),
+
+  all source_user : User, source_id : AccountId,
+      target_user : User, target_id : AccountId,
+      amount : Amount, b : Bank :-
+    transfer(source_user, source_id, target_user, target_id, amount, b) as b2
+    post
+      (exists b1 : Bank :-
+        b1 =
+          bank(
+            users(b),
+            accounts(b) !!
+              [source_user +>
+                replace_account(
+                  set_balance(
+                    get_account(source_user, source_id, b),
+                    balance(get_account(source_user, source_id, b)) - amount),
+                  accounts(b)(source_user))]) /\
+        is_wf_bank(b1) /\
+        b2 =
+          bank(
+            users(b1),
+            accounts(b1) !!
+              [target_user +>
+                replace_account(
+                  set_balance(
+                    get_account(target_user, target_id, b1),
+                    balance(get_account(target_user, target_id, b1)) + amount),
+                  accounts(b1)(target_user))]) /\
+        is_wf_bank(b2))
+    pre
+      has_account(source_user, source_id, b) /\
+      has_account(target_user, target_id, b) /\
+      (source_user ~= target_user \/ source_id ~= target_id) /\
+      can_withdraw(get_account(source_user, source_id, b)) /\
+      can_refill(get_account(target_user, target_id, b)) /\
+      balance(get_account(source_user, source_id, b)) >= amount
+
+end
